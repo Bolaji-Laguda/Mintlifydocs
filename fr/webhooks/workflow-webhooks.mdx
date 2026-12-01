@@ -1,0 +1,481 @@
+---
+title: "Événements webhook des workflows et charges utiles"
+sidebarTitle: "Webhooks Workflow"
+description: "Recevez les événements webhook des workflows Youverify : alertes, résultats d'évaluation, résolutions d'alertes et de dossiers, et contrôles AML. Inclut la vérification de signature, la livraison, les nouvelles tentatives et chaque charge utile."
+---
+
+Lorsqu'un workflow s'exécute dans votre compte, Youverify peut informer votre serveur de ce qui s'est passé. Cette page décrit les six événements webhook de workflow, ce que votre récepteur doit mettre en place pour les consommer, le fonctionnement de la livraison et des nouvelles tentatives, ainsi que les champs exacts de chaque charge utile. Abonnez-vous à ces événements pour bâtir des réponses à la fraude et à la conformité en temps réel dans vos propres systèmes.
+
+Ces événements remplacent les anciens événements webhook KYT (`tm.*`). Les webhooks de workflow sont envoyés pour les exécutions que vous lancez avec l'endpoint Send an Event (`POST /v2/api/workflows/events`) et pour celles que vos workflows démarrent eux-mêmes.
+
+<Note>
+  Les exemples JSON de cette page utilisent des valeurs illustratives. Ils ne proviennent pas d'une exécution réelle.
+</Note>
+
+## Catalogue des événements
+
+Il existe six événements. Chaque nom a la forme `object.action`, et l'objet indique ce que contient `data`. Youverify n'envoie jamais un nom d'événement absent de ce tableau.
+
+| Événement | `data.object` | Envoyé lorsque |
+| --- | --- | --- |
+| `alert.created` | `alert` | Un nœud Generate Alert se déclenche alors que l'évaluation est encore en cours. Envoyé une fois par nœud d'alerte. |
+| `alert.resolved` | `alert` | Un analyste résout une alerte levée par l'évaluation. |
+| `case.resolved` | `case` | Un analyste résout un dossier ouvert par l'évaluation. |
+| `evaluation.completed` | `evaluation` | Une évaluation en mode réel s'est terminée avec succès. |
+| `evaluation.failed` | `evaluation` | Une évaluation en mode réel s'est terminée par un échec. |
+| `aml_check.completed` | `aml_check` | Un nœud PEP and Sanction Screening ou Adverse Media, placé après un nœud d'action, a terminé son contrôle mis en file d'attente. |
+
+### Règles applicables à tous les événements
+
+- **Exécutions réelles uniquement.** Une exécution fantôme (shadow) n'envoie aucun webhook, y compris pour ses contrôles de filtrage et ses échecs.
+- **Pas d'URL, pas de webhook.** Si votre entreprise n'a pas d'URL de webhook enregistrée pour l'environnement, rien n'est envoyé.
+- **Au moins une fois, sans ordre garanti.** Un même événement peut arriver plusieurs fois, et les événements peuvent arriver dans le désordre. Dédoublonnez sur l'en-tête `x-youverify-event-id`.
+- **Publication au mieux.** Si Youverify ne parvient pas à mettre un webhook en file d'attente, l'échec est consigné et l'exécution du workflow n'est pas affectée.
+
+## Ce dont vous avez besoin pour vous connecter
+
+Votre récepteur a besoin de deux éléments fournis par Youverify pour chaque environnement. L'appel sortant n'utilise ni clé d'API, ni jeton porteur, ni OAuth. Youverify s'authentifie auprès de vous avec une signature.
+
+| Identifiant | Description |
+| --- | --- |
+| **URL de webhook** | L'endpoint HTTPS public sur lequel Youverify envoie un `POST`. Enregistrez l'URL définitive. Les redirections ne sont pas suivies. |
+| **Secret de signature** | Le secret partagé qui sert de clé à la signature HMAC-SHA256. Conservez-le sur votre serveur et ne l'exposez jamais à un navigateur ou à une application. |
+
+- **Chaque environnement est distinct.** Le sandbox et la production ont chacun leur URL de webhook et leur secret de signature.
+- **L'enregistrement est fait pour vous.** Contactez votre gestionnaire de compte ou [support@youverify.co](mailto:support@youverify.co) pour enregistrer votre URL. Il vous communique aussi le secret de signature. Il n'existe pas d'endpoint en libre-service pour cela.
+- **Les deux sont nécessaires.** Si aucune URL n'est enregistrée pour l'environnement, la livraison est ignorée. Sans secret de signature, la signature ne peut pas être calculée : une URL sans secret ne fonctionne donc pas.
+
+<Warning>
+  Ceci est distinct de l'URL de rappel que vous définissez sous **Settings → API KEY / Webhook** pour les événements KYC. Les événements de workflow utilisent leur propre URL, leur propre secret de signature et le schéma de signature décrit ci-dessous.
+</Warning>
+
+## Ce que votre récepteur doit faire
+
+<Steps>
+  <Step title="Exposer un endpoint HTTPS">
+    Acceptez les requêtes `POST` avec `Content-Type: application/json`.
+  </Step>
+  <Step title="Lire le corps brut">
+    Lisez les octets du corps brut avant tout décodage JSON. Un corps analysé puis sérialisé de nouveau invalide la signature.
+  </Step>
+  <Step title="Vérifier l'horodatage">
+    L'en-tête `x-youverify-timestamp` doit se situer à moins de 5 minutes de votre propre horloge. Cela vous protège contre le rejeu de requêtes.
+  </Step>
+  <Step title="Vérifier la signature">
+    Calculez le HMAC-SHA256 hexadécimal de `<x-youverify-timestamp>.<corps brut>` avec votre secret de signature. Comparez-le à l'en-tête `x-youverify-signature-v2` en temps constant. Répondez `401` en cas de différence.
+  </Step>
+  <Step title="Dédoublonner, mettre en file d'attente et accuser réception">
+    Ignorez tout `x-youverify-event-id` déjà traité, placez le corps dans une file d'attente et répondez avec un statut `2xx` en moins de 30 secondes.
+  </Step>
+</Steps>
+
+### Vérification de référence (Node.js)
+
+```typescript
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export const verify = (
+  secret: string,
+  timestamp: string,
+  signature: string,
+  rawBody: Buffer,
+  toleranceSec = 300,
+) => {
+  if (!timestamp || !signature) return false;
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > toleranceSec) return false;
+
+  const expected = createHmac("sha256", secret)
+    .update(`${timestamp}.`)
+    .update(rawBody)
+    .digest("hex");
+
+  const a = Buffer.from(expected);
+  const b = Buffer.from(signature);
+  return a.length === b.length && timingSafeEqual(a, b);
+};
+```
+
+## Ce que Youverify envoie
+
+```http
+POST <your webhook URL>
+Content-Type: application/json
+x-youverify-event-id: evt_6aeb1d628cae1179877dab80_evaluation_completed
+x-youverify-timestamp: 1790000000
+x-youverify-signature-v2: <hex hmac of "<timestamp>.<body>">
+x-youverify-signature: <hex hmac of "<body>">   (legacy)
+
+{ "event": "evaluation.completed", "apiVersion": "v2", "data": { } }
+```
+
+### Enveloppe
+
+Tous les événements ont la même enveloppe. Seul `data` change.
+
+```json
+{
+  "event": "evaluation.completed",
+  "apiVersion": "v2",
+  "data": { "object": "evaluation", "businessId": "...", "id": "..." }
+}
+```
+
+| Champ | Signification |
+| --- | --- |
+| `event` | L'un des six noms d'événement. |
+| `apiVersion` | Toujours `v2`. |
+| `data` | La charge utile. Elle contient toujours `object` et `businessId`. |
+
+### En-têtes
+
+| En-tête | Signification |
+| --- | --- |
+| `x-youverify-event-id` | `evt_<evaluationId>_<object>_<action>[_<discriminator>]`. Identique à chaque tentative de livraison. Le discriminant est l'identifiant du nœud pour une alerte et pour `aml_check.completed`, et l'heure de résolution (epoch en millisecondes) pour une résolution. |
+| `x-youverify-timestamp` | Secondes Unix auxquelles cette tentative a été signée. |
+| `x-youverify-signature-v2` | HMAC-SHA256 hexadécimal de `<timestamp>.<corps brut>` avec votre secret de signature. **Utilisez celui-ci.** |
+| `x-youverify-signature` | HMAC-SHA256 hexadécimal du corps brut seul. Ancienne version, sans protection contre le rejeu. |
+
+### Livraison et nouvelles tentatives
+
+Un succès correspond à toute réponse `2xx`, et le délai d'attente est de 30 secondes. Une livraison échouée est retentée après 1, 6, 12, 18 et 24 heures, soit six tentatives au total. Ensuite, l'événement est abandonné.
+
+| Tentative | Quand |
+| --- | --- |
+| 1 | Immédiatement |
+| 2 | Après 1 heure |
+| 3 | Après 6 heures |
+| 4 | Après 12 heures |
+| 5 | Après 18 heures |
+| 6 | Après 24 heures (dernière tentative) |
+
+<Warning>
+  Il n'existe pas de renvoi manuel. Si votre récepteur est indisponible plus longtemps que la fenêtre de nouvelles tentatives, vous perdez ces événements, et Youverify ne les rejoue pas. Récupérez plutôt les résultats manqués avec les endpoints Workflow Events Management de la référence d'API, par exemple `GET /v2/api/workflows/evaluations/{evaluationId}`.
+</Warning>
+
+### Identifiants publics
+
+Les identifiants tels que `entityId` et `workflowId` dans `data` utilisent leur forme publique (`ent_...`, `wfw_...`), comme dans les réponses de l'API.
+
+### Relier un événement à son évaluation
+
+- Pour les événements `evaluation.*`, l'identifiant de l'évaluation est `data.id`.
+- Pour `alert.*`, `case.resolved` et `aml_check.completed`, c'est `data.evaluationId`.
+
+## Charges utiles
+
+### `alert.created`
+
+Envoyé dès qu'un nœud d'alerte se déclenche, avant la fin de l'exécution. La décision à ce stade n'est jamais définitive. `data` correspond au corps de l'alerte. Il transporte les données propres à l'événement dans `eventData`.
+
+| Champ | Description |
+| --- | --- |
+| `object` | `alert` |
+| `alertId` | L'identifiant de l'alerte. Peut être null. |
+| `alertReference` | Référence dérivée de l'exécution et du nœud. Elle est identique lorsque ce nœud est réexécuté. Peut être null. |
+| `evaluationId`, `businessId` | L'exécution et l'entreprise. |
+| `firedAt` | Horodatage ISO. |
+| `isShadow` | Toujours `false`. |
+| `eventContext` | `{ eventId, eventType, workflowType, eventCategory, externalEventId, lifecycleId }`. `eventType` vaut `ONBOARDING`, `TRANSACTION` ou `ACCOUNT_ACTIVITY`. `workflowType` vaut `CO_WORKFLOW` ou `TM_WORKFLOW`. Chaque champ est null lorsque l'exécution n'avait pas d'événement. |
+| `classification` | `{ severity, categories[], score, message }`. `severity` vaut `LOW`, `MEDIUM`, `HIGH` ou `CRITICAL`. `score` va de 0 à 100, ou est null. |
+| `entityContext` | `{ entityId, entityType, entityName, parentId, sessionId, targetEntityIds[], matchedEntityIds[] }`. `entityId` est la partie sur laquelle l'alerte est levée. `entityType` vaut `INDIVIDUAL`, `BUSINESS` ou null. `matchedEntityIds` concerne uniquement la surveillance des transactions et liste les parties touchées par les règles déclenchées. |
+| `amountAtRisk` | Le montant total de l'émetteur, dans la devise propre à la transaction. Null pour un événement qui n'est pas une transaction. |
+| `eventData` | Les `data` stockées de l'événement, en entier : la transaction avec son enrichissement, l'activité du compte ou les données d'intégration. Null si elles ne peuvent pas être lues. |
+| `screeningContext` | `[{ role, name, reportId, report }]`, les rapports AML du filtrage en amont. `report` est le rapport complet. Vide si aucun filtrage n'a eu lieu. `role` vaut `customer`, ou `sender` ou `beneficiary` pour une exécution de surveillance des transactions. |
+| `executionTrace` | `{ evaluationId, nodeId, workflowId, workflowName?, workflowVersion?, stepName, ruleIds[], ruleLabel, triggeringData }`. |
+| `remediation` | `{ assignedQueue, requiredAction, accountStatus, alertInvestigatorId, systemActions[], freeze }`. `systemActions` indique ce que l'entreprise doit faire : `BLOCK`, `FREEZE`, `HOLD`, `MANUAL_REVIEW`, `CREATE_CASE`, etc. Une action personnalisée conserve le texte saisi. `freeze` vaut `{ scope, duration }` lorsque `FREEZE` figure dans la liste, sinon null. `scope` vaut compte, transaction ou les deux. `duration` vaut 24h, 48h, 72h, 5bd ou until_reviewed. |
+| `decisionState` | `{ decision, decisionReason, decisionFinal, outcome }`. `decisionFinal` vaut toujours `false`. `outcome` vaut `{ result, flagged[] }`. Pour une exécution de surveillance des transactions sans décision autre que l'alerte, `result` vaut `no_action_defined`. Il ne vaut jamais `pending`. |
+| `metadata` | Les `metadata` que vous avez envoyées avec l'événement, ou null. |
+
+```json Exemple : alert.created
+{
+  "event": "alert.created",
+  "apiVersion": "v2",
+  "data": {
+    "object": "alert",
+    "alertId": "6aeb1d628cae1179877dab90",
+    "alertReference": "9f2c1b7e5a4d3c2b1a0f9e8d7c6b5a49",
+    "evaluationId": "6aeb1d628cae1179877dab80",
+    "businessId": "6a0001000000000000000001",
+    "firedAt": "2026-10-30T10:04:13.150Z",
+    "isShadow": false,
+    "eventContext": {
+      "eventId": "6aeb1d628cae1179877dab7f",
+      "eventType": "TRANSACTION",
+      "workflowType": "TM_WORKFLOW",
+      "eventCategory": "finance",
+      "externalEventId": "EVT-20261030-0001",
+      "lifecycleId": "LC-5521-session-88"
+    },
+    "classification": {
+      "severity": "HIGH",
+      "categories": ["RISK_SCORE_THRESHOLD"],
+      "score": null,
+      "message": "Total Transaction Amount is greater than 1000000"
+    },
+    "entityContext": {
+      "entityId": "ent_6ae459c0b99fb556a487f12f",
+      "entityType": "INDIVIDUAL",
+      "entityName": "Chinedu Okafor",
+      "parentId": null,
+      "sessionId": "...",
+      "targetEntityIds": ["ent_6ae459c0b99fb556a487f12f"],
+      "matchedEntityIds": ["ent_6ae459c0b99fb556a487f12f"]
+    },
+    "amountAtRisk": 4950000,
+    "eventData": {
+      "transactionReference": "TXN-0001",
+      "paymentType": { "channel": "TRANSFER", "direction": "OUTBOUND" },
+      "financials": { "totalAmount": 4950000, "currency": "NGN" },
+      "parties": { "sender": { "name": "Chinedu Okafor" }, "beneficiaries": [] }
+    },
+    "screeningContext": [],
+    "executionTrace": {
+      "evaluationId": "6aeb1d628cae1179877dab80",
+      "nodeId": "review",
+      "workflowId": "wfw_6aeb1d628cae1179877dab01",
+      "stepName": "Review",
+      "ruleIds": ["6aeb1d628cae1179877dab10"],
+      "ruleLabel": "Large transfer",
+      "triggeringData": {}
+    },
+    "remediation": {
+      "assignedQueue": null,
+      "requiredAction": null,
+      "accountStatus": null,
+      "alertInvestigatorId": null,
+      "systemActions": ["MANUAL_REVIEW"],
+      "freeze": null
+    },
+    "decisionState": {
+      "decision": "REVIEW",
+      "decisionReason": "Total Transaction Amount is greater than 1000000",
+      "decisionFinal": false,
+      "outcome": { "result": "no_action_defined", "flagged": [] }
+    },
+    "metadata": { "source": "mobile-app" }
+  }
+}
+```
+
+### `evaluation.completed` et `evaluation.failed`
+
+Les deux événements ont la même structure. `data` correspond à l'enregistrement de l'exécution, avec son déroulement complet nœud par nœud.
+
+| Champ | Description |
+| --- | --- |
+| `object` | `evaluation` |
+| `id` | L'identifiant de l'évaluation. |
+| `workflowId`, `workflowType`, `executionMode` | Le workflow. `workflowType` vaut `TM` ou `CO`. `executionMode` vaut `real_time` ou `T+1 Monitoring`. |
+| `businessId`, `parentId`, `runMode` | L'entreprise. `runMode` vaut `LIVE`. |
+| `status` | Sur `evaluation.completed` : `SUCCESS`, `SUCCESS_PENDING_AML_CHECK` (un `aml_check.completed` suit) ou `SUCCESS_PENDING_CASE_RESOLUTION` (un `case.resolved` suit). Sur `evaluation.failed` : `FAILED`. |
+| `createdAt`, `startedAt`, `finishedAt`, `executionTimeMs` | Chronométrage. |
+| `priority`, `enrichmentDegraded` | Indicateurs d'exécution portés par l'enregistrement. |
+| `externalEventId`, `eventCategory`, `metadata` | L'événement envoyé. `eventCategory` concerne uniquement la surveillance des transactions. |
+| `entityId`, `entityType`, `entityName` | La partie évaluée. Pour l'intégration, ces champs proviennent du nœud de vérification d'identité : ils sont null tant qu'il n'a pas été exécuté. `entityType` est null pour une exécution de transaction. `entityName` n'est présent que pour les exécutions d'intégration. |
+| `decision`, `decisionReason`, `decisionFinal` | La décision finale. `decisionFinal` vaut toujours `true`. |
+| `outcome` | `{ result, flagged[] }`. `result` vaut `approved`, `denied`, `manual_review`, `pending`, `no_action_defined`, ou null pour une exécution échouée. |
+| `actionsApplied`, `alertCount`, `flagged` | Ce que l'exécution a fait. |
+| Surveillance des transactions uniquement | `riskScore`, `valueAtRisk`, `valueAtRiskCurrency`, `linkedTransactionReferences`, `executionMode`. |
+| Intégration uniquement | `onboardingDecision`, `riskRating`, `onboarding`. Une charge utile d'intégration ne contient rien sur les transactions, et inversement. |
+| `counterparties` | Le résultat de filtrage de chaque contrepartie. `[]` s'il n'y en a aucune. |
+| `nodes` | `[{ nodeId, status, outcome, error, startedAt, finishedAt, input, output }]` dans l'ordre de démarrage. Les nœuds jamais atteints sont omis. |
+| `failureReason` | `evaluation.failed` uniquement, et seulement lorsqu'un nœud en échec avait une erreur : l'erreur du premier nœud en échec. |
+
+```json Exemple : evaluation.completed
+{
+  "event": "evaluation.completed",
+  "apiVersion": "v2",
+  "data": {
+    "object": "evaluation",
+    "id": "6aeb1d628cae1179877dab80",
+    "workflowId": "wfw_6aeb1d628cae1179877dab01",
+    "workflowType": "TM",
+    "executionMode": "real_time",
+    "businessId": "6a0001000000000000000001",
+    "parentId": null,
+    "runMode": "LIVE",
+    "status": "SUCCESS",
+    "createdAt": "2026-10-30T10:04:12.900Z",
+    "startedAt": "2026-10-30T10:04:12.950Z",
+    "finishedAt": "2026-10-30T10:04:13.400Z",
+    "executionTimeMs": 450,
+    "externalEventId": "EVT-20261030-0001",
+    "eventCategory": "finance",
+    "metadata": { "source": "mobile-app" },
+    "entityId": "ent_6ae459c0b99fb556a487f12f",
+    "entityType": null,
+    "decision": "REVIEW",
+    "decisionReason": "Total Transaction Amount is greater than 1000000",
+    "decisionFinal": true,
+    "outcome": { "result": "manual_review", "flagged": [] },
+    "riskScore": 0,
+    "flagged": true,
+    "valueAtRisk": 4950000,
+    "valueAtRiskCurrency": "NGN",
+    "linkedTransactionReferences": ["TXN-0001"],
+    "actionsApplied": ["manual_review"],
+    "alertCount": 1,
+    "counterparties": [],
+    "nodes": [
+      {
+        "nodeId": "review",
+        "status": "SUCCESS",
+        "outcome": null,
+        "error": null,
+        "startedAt": "2026-10-30T10:04:13.100Z",
+        "finishedAt": "2026-10-30T10:04:13.160Z",
+        "input": {},
+        "output": {}
+      }
+    ]
+  }
+}
+```
+
+#### Différences pour `evaluation.failed`
+
+- `status` vaut `FAILED`.
+- `outcome` vaut `{ "result": null, "flagged": [] }`.
+- `failureReason` est renseigné lorsqu'un nœud en échec avait une erreur, par exemple « a screening node had no name to screen and a detection condition needs its result ».
+
+### `alert.resolved` et `case.resolved`
+
+Envoyés lorsqu'un analyste résout l'alerte ou le dossier. `data.object` vaut `alert` ou `case`.
+
+| Champ | Description |
+| --- | --- |
+| `object` | `alert` ou `case`. |
+| `id` | La référence de l'alerte ou du dossier résolu. Peut être null. |
+| `evaluationId`, `businessId` | L'exécution et l'entreprise. |
+| `resolution` | `{ outcome, resolvedAt, detail }`. `outcome` vaut `approved`, `rejected` ou `closed`. `resolvedAt` est au format ISO. `detail` correspond à ce que le service de résolution a enregistré. Pour un dossier : `isResolved`, `reason` et `resolutionNote`. Peut être null. |
+| `outcome` | Le résultat de l'évaluation après la résolution, sous la forme `{ result, flagged[] }`. `approved` fait passer `result` à `approved`. `rejected` le fait passer à `denied`. `closed` le laisse inchangé. |
+| `workflowId`, `workflowType`, `entityId`, `entityType`, `eventCategory`, `externalEventId`, `parentId`, `metadata` | Ce qui a été évalué. Null lorsque l'information est inconnue. Une exécution d'intégration transporte aussi `entityName`. |
+
+```json Exemple : case.resolved
+{
+  "event": "case.resolved",
+  "apiVersion": "v2",
+  "data": {
+    "object": "case",
+    "id": "CASE-1042",
+    "evaluationId": "6aeb1d628cae1179877dab80",
+    "businessId": "6a0001000000000000000001",
+    "resolution": {
+      "outcome": "approved",
+      "resolvedAt": "2026-10-30T14:20:00.000Z",
+      "detail": {
+        "isResolved": true,
+        "reason": "Verified with customer",
+        "resolutionNote": "Source of funds confirmed"
+      }
+    },
+    "outcome": { "result": "approved", "flagged": [] },
+    "workflowId": "wfw_6aeb1d628cae1179877dab01",
+    "workflowType": "TM",
+    "entityId": "ent_6ae459c0b99fb556a487f12f",
+    "entityType": null,
+    "eventCategory": "finance",
+    "externalEventId": "EVT-20261030-0001",
+    "parentId": null,
+    "metadata": { "source": "mobile-app" }
+  }
+}
+```
+
+### `aml_check.completed`
+
+Envoyé après un événement `evaluation.completed` portant `status: SUCCESS_PENDING_AML_CHECK`, lorsque le contrôle PEP, sanctions ou médias défavorables mis en file d'attente se termine. Le résultat ne peut pas modifier la décision.
+
+| Champ | Description |
+| --- | --- |
+| `object` | `aml_check` |
+| `evaluationId`, `businessId`, `nodeId` | L'exécution, l'entreprise et le nœud. |
+| `eventId`, `externalEventId`, `transactionReference` | L'événement évalué. `transactionReference` est la première référence de transaction liée pour les événements de transaction, sinon null. |
+| `checkType` | `pep_sanction_screening` ou `adverse_media`. Il s'agit du type du nœud. |
+| `status` | Toujours `completed`. |
+| `completedAt` | Horodatage ISO. |
+| `evaluationStatus` | Le statut actuel de l'évaluation : `SUCCESS`, ou toujours en attente d'une résolution de dossier. |
+| `results` | Une entrée par partie filtrée : `{ role, name, entityId, externalEntityId, ... }`, ses statuts dérivés et la `response` brute du filtrage. `[]` s'il n'y en a aucune. |
+| `workflowId`, `workflowType`, `entityId`, `entityType`, `eventCategory`, `parentId`, `metadata` | Ce qui a été évalué. Les exécutions d'intégration transportent aussi `entityName`. |
+
+```json Exemple : aml_check.completed
+{
+  "event": "aml_check.completed",
+  "apiVersion": "v2",
+  "data": {
+    "object": "aml_check",
+    "evaluationId": "6aeb1d628cae1179877dab80",
+    "businessId": "6a0001000000000000000001",
+    "eventId": "6aeb1d628cae1179877dab7f",
+    "transactionReference": "TXN-0001",
+    "nodeId": "pep-check",
+    "checkType": "pep_sanction_screening",
+    "status": "completed",
+    "completedAt": "2026-10-30T10:05:02.000Z",
+    "evaluationStatus": "SUCCESS",
+    "results": [
+      {
+        "role": "sender",
+        "name": "Chinedu Okafor",
+        "entityId": "ent_6ae459c0b99fb556a487f12f",
+        "externalEntityId": "CUST-1",
+        "response": {}
+      }
+    ],
+    "workflowId": "wfw_6aeb1d628cae1179877dab01",
+    "workflowType": "TM",
+    "entityId": "ent_6ae459c0b99fb556a487f12f",
+    "entityType": null,
+    "externalEventId": "EVT-20261030-0001",
+    "eventCategory": "finance",
+    "parentId": null,
+    "metadata": null
+  }
+}
+```
+
+## Séquences habituelles
+
+| Scénario | Événements, dans l'ordre où ils sont normalement envoyés |
+| --- | --- |
+| Exécution simple, sans alerte | `evaluation.completed` |
+| Exécution avec un nœud d'alerte | `alert.created` (une fois par nœud d'alerte), puis `evaluation.completed` |
+| Exécution en échec | `evaluation.failed` |
+| Alerte, puis revue par un analyste | `alert.created`, `evaluation.completed`, `alert.resolved` |
+| Nœud d'action, puis PEP ou médias défavorables | `evaluation.completed` (`SUCCESS_PENDING_AML_CHECK`), `aml_check.completed` |
+| Action Create Case | `evaluation.completed` (`SUCCESS_PENDING_CASE_RESOLUTION`), `case.resolved` |
+
+<Note>
+  L'ordre n'est pas garanti sur le réseau. Ne vous y fiez pas. Utilisez `data.evaluationId` (ou `data.id` pour `evaluation.*`) pour corréler les événements, et le champ `status` de `evaluation.completed` pour savoir si un événement de suite est attendu.
+</Note>
+
+### Quel événement de suite attendre
+
+| Statut de `evaluation.completed` | Événement de suite |
+| --- | --- |
+| `SUCCESS` | Aucun de la part de l'évaluation elle-même. Un `alert.resolved` peut encore arriver si des alertes ont été levées. |
+| `SUCCESS_PENDING_AML_CHECK` | `aml_check.completed` |
+| `SUCCESS_PENDING_CASE_RESOLUTION` | `case.resolved` |
+
+## Liste de contrôle avant la mise en production
+
+- Votre URL HTTPS est enregistrée et vous détenez le secret de signature de chaque environnement. Le sandbox et la production sont distincts.
+- Votre endpoint lit les octets du corps brut et vérifie `x-youverify-signature-v2` sur `<timestamp>.<corps brut>` en temps constant.
+- La tolérance d'horodatage de 5 minutes est appliquée, et une différence renvoie `401`.
+- Les événements sont dédoublonnés sur `x-youverify-event-id`, et votre traitement est idempotent.
+- Votre gestionnaire met le travail en file d'attente et renvoie un `2xx` bien avant 30 secondes.
+- Votre logique ne dépend pas de l'ordre des événements. La corrélation utilise l'identifiant de l'évaluation.
+- Vous attendez uniquement des exécutions réelles. Les exécutions fantômes (shadow) ne produisent jamais de webhooks.
+- Votre plan en cas de panne couvre la fenêtre de nouvelles tentatives, qui se termine après la tentative à 24 heures. Il n'y a pas de renvoi manuel.
+
+## À voir aussi
+
+<CardGroup cols={2}>
+  <Card title="Vue d'ensemble des webhooks" icon="webhook" href="/fr/webhooks/overview">
+    Enregistrement et signatures des événements KYC.
+  </Card>
+
+  <Card title="Webhooks KYC" icon="id-card" href="/fr/webhooks/kyc-webhooks">
+    Événements de vérification d'identité et d'adresse.
+  </Card>
+</CardGroup>
