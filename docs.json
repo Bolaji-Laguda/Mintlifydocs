@@ -67,7 +67,8 @@
                 "pages": [
                   "webhooks/overview",
                   "webhooks/kyc-webhooks",
-                  "webhooks/kyt-webhooks"
+                  "webhooks/kyt-webhooks",
+                  "webhooks/workflow-webhooks"
                 ]
               },
               {
