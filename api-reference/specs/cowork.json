@@ -7524,7 +7524,7 @@
         }
       }
     },
-    "/v2/workflows/events": {
+    "/v2/api/workflows/events": {
       "post": {
         "tags": [
           "Workflow Events Management"
@@ -7915,7 +7915,7 @@
         }
       }
     },
-    "/v2/workflows/evaluations": {
+    "/v2/api/workflows/evaluations": {
       "get": {
         "tags": [
           "Workflow Events Management"
@@ -8178,7 +8178,7 @@
         }
       }
     },
-    "/v2/workflows/evaluations/{evaluationId}": {
+    "/v2/api/workflows/evaluations/{evaluationId}": {
       "get": {
         "tags": [
           "Workflow Events Management"
@@ -8452,7 +8452,7 @@
         }
       }
     },
-    "/v2/workflows": {
+    "/v2/api/workflows": {
       "get": {
         "tags": [
           "Workflow Events Management"
