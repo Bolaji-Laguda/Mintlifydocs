@@ -4,7 +4,7 @@ sidebarTitle: "API Conventions"
 description: "Base URLs, request format, authentication, response envelope, error codes, pagination, and rate limits for the Youverify REST API."
 ---
 
-The Youverify REST API gives you programmatic access to the full FRAML platform: create and monitor entities, run KYC, KYB, and AML checks, ingest transactions for KYT, manage cases, and stream signals — all over JSON and HTTPS. Every resource in this reference follows the same conventions, so once you understand the envelope and authentication pattern, the rest is consistent throughout.
+The Youverify REST API gives you programmatic access to the full FRAML platform: create and monitor entities, run KYC, KYB, and AML checks, ingest events for workflow evaluation, manage cases, and stream signals — all over JSON and HTTPS. Every resource in this reference follows the same conventions, so once you understand the envelope and authentication pattern, the rest is consistent throughout.
 
 ## Base URLs
 
@@ -156,7 +156,7 @@ All entities carry a stable, globally unique identifier prefixed with `ent_`:
 ent_685c73c8519d82bd21a42fae
 ```
 
-This ID is permanent for the lifetime of the entity. Reference it across KYC, KYB, AML, KYT, and case management calls so every result attaches to the entity's 360 record rather than existing as an orphaned report.
+This ID is permanent for the lifetime of the entity. Reference it across KYC, KYB, AML, workflow evaluation, and case management calls so every result attaches to the entity's 360 record rather than existing as an orphaned report.
 
 ## Rate Limits
 
@@ -188,8 +188,8 @@ The API is organized around the following resource groups:
   <Card title="AML" icon="shield-halved">
     Screen entities against PEP lists, global sanctions databases, and adverse media sources.
   </Card>
-  <Card title="KYT" icon="arrow-right-arrow-left">
-    Ingest transactions and receive real-time risk evaluations and fraud signals for transaction monitoring.
+  <Card title="Workflow Events" icon="arrow-right-arrow-left">
+    Send events to your workflows and receive real-time evaluations, alerts and fraud signals, including through webhooks.
   </Card>
   <Card title="Cases" icon="folder-open">
     Open, update, and close investigation cases linked to entities. The human-in-the-loop layer.
