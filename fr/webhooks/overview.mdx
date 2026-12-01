@@ -1,10 +1,10 @@
 ---
 title: "Recevez des événements en temps réel avec les webhooks Youverify"
 sidebarTitle: "Vue d'ensemble"
-description: "Configurez les webhooks pour recevoir des notifications instantanées lorsque des vérifications se terminent, que des signaux de risque se déclenchent ou que des alertes de transaction sont émises."
+description: "Configurez les webhooks pour recevoir des notifications instantanées lorsque des vérifications se terminent, que des alertes de workflow se déclenchent ou que des évaluations s'achèvent."
 ---
 
-Les webhooks Youverify permettent à votre serveur de recevoir automatiquement des notifications HTTP POST chaque fois qu'un événement important survient dans votre compte : une vérification KYC terminée, une alerte de transaction déclenchée ou une évaluation achevée. Au lieu d'interroger l'API pour connaître l'état d'avancement, vous enregistrez une URL et Youverify vous transmet le résultat dès qu'il est disponible.
+Les webhooks Youverify permettent à votre serveur de recevoir automatiquement des notifications HTTP POST chaque fois qu'un événement important survient dans votre compte : une vérification KYC terminée, une alerte de workflow déclenchée ou une évaluation achevée. Au lieu d'interroger l'API pour connaître l'état d'avancement, vous enregistrez une URL et Youverify vous transmet le résultat dès qu'il est disponible.
 
 ## Fonctionnement des webhooks
 
@@ -13,6 +13,10 @@ Lorsqu'un événement déclencheur se produit, Youverify envoie une requête HTT
 <Note>
   Les webhooks sont des communications de serveur à serveur. Votre endpoint de webhook doit être accessible publiquement via HTTPS et ne doit exiger aucune authentification du client.
 </Note>
+
+<Info>
+  Les étapes d'enregistrement, le schéma de signature et les règles de nouvelles tentatives de cette page s'appliquent aux événements KYC. Les événements de workflow utilisent leur propre URL de webhook, leur propre secret de signature et l'en-tête `x-youverify-signature-v2`. Voir [Webhooks de workflow](/fr/webhooks/workflow-webhooks).
+</Info>
 
 ## Enregistrer votre endpoint de webhook
 
@@ -42,11 +46,11 @@ Chaque webhook envoyé par Youverify partage la même enveloppe de premier nivea
 ```
 
 <ResponseField name="event" type="string">
-  Le nom de l'événement, séparé par des points, par exemple `identity.verification.completed` ou `tm.alert.created`.
+  Le nom de l'événement, séparé par des points, par exemple `identity.verification.completed` ou `alert.created`.
 </ResponseField>
 
 <ResponseField name="apiVersion" type="string">
-  La version de l'API qui a produit cet événement. Actuellement `v1` (KYT) ou `v2` (KYC).
+  La version de l'API qui a produit cet événement. Actuellement `v2`.
 </ResponseField>
 
 <ResponseField name="data" type="object">
@@ -54,7 +58,7 @@ Chaque webhook envoyé par Youverify partage la même enveloppe de premier nivea
 </ResponseField>
 
 <ResponseField name="createdAt" type="number | string">
-  Horodatage de l'événement. Les événements KYT utilisent un entier epoch Unix ; les événements KYC utilisent une chaîne ISO 8601.
+  Horodatage de l'événement. Les événements KYC utilisent une chaîne ISO 8601. Les événements de workflow n'ont pas de `createdAt` de premier niveau : leurs horodatages se trouvent dans `data`.
 </ResponseField>
 
 ## Accuser réception
@@ -95,29 +99,21 @@ function verifyWebhookSignature(req, webhookSecret) {
 
 ## Catégories d'événements
 
-Les webhooks Youverify sont regroupés en quatre catégories. Chaque catégorie dispose de sa propre page dédiée :
+Les webhooks Youverify sont regroupés en deux catégories. Chaque catégorie dispose de sa propre page dédiée :
 
 <CardGroup cols={2}>
   <Card title="Événements KYC" icon="id-card" href="/fr/webhooks/kyc-webhooks">
     Événements de vérification d'identité terminée et de vérification d'adresse terminée.
   </Card>
 
-  <Card title="Événements KYT / Transactions" icon="arrow-right-arrow-left" href="/fr/webhooks/kyt-webhooks">
-    Événements d'évaluation de transaction démarrée, d'évaluation terminée et de transaction mise à jour.
-  </Card>
-
-  <Card title="Événements d'alerte" icon="bell" href="/fr/webhooks/kyt-webhooks">
-    Événements d'alerte créée, de triage d'alerte créé et d'alerte mise à jour, émis par le moteur de surveillance des transactions.
-  </Card>
-
-  <Card title="Événements Client / Évaluation" icon="user-check" href="/fr/webhooks/kyt-webhooks">
-    Événements de client créé, de client mis à jour et de cycle de vie des évaluations provenant du service KYT.
+  <Card title="Événements de workflow" icon="diagram-project" href="/fr/webhooks/workflow-webhooks">
+    Événements d'alerte créée et résolue, de dossier résolu, d'évaluation terminée et échouée, et de contrôle AML terminé, issus de vos workflows.
   </Card>
 </CardGroup>
 
 ## Comportement des nouvelles tentatives
 
-Si votre endpoint renvoie une réponse autre que `200` ou ne répond pas dans le délai imparti, Youverify réessaiera la livraison. Concevez votre gestionnaire de manière **idempotente** : utilisez le champ `eventId` (présent sur les événements KYT) ou le champ `data.id` / `data.verificationId` pour détecter et ignorer en toute sécurité les livraisons en double.
+Si votre endpoint renvoie une réponse autre que `200` ou ne répond pas dans le délai imparti, Youverify réessaiera la livraison. Concevez votre gestionnaire de manière **idempotente** : utilisez le champ `data.id` / `data.verificationId` (événements KYC) ou l'en-tête `x-youverify-event-id` (événements de workflow) pour détecter et ignorer en toute sécurité les livraisons en double.
 
 <Note>
   Le statut `PENDING` d'une vérification d'identité indique qu'un fournisseur d'identité en amont est temporairement indisponible. Lorsque la vérification est terminée, Youverify transmet le résultat par webhook. Écoutez toujours le webhook plutôt que de considérer qu'une réponse `PENDING` est définitive.

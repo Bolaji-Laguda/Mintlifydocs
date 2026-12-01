@@ -67,7 +67,7 @@
                 "pages": [
                   "webhooks/overview",
                   "webhooks/kyc-webhooks",
-                  "webhooks/kyt-webhooks"
+                  "webhooks/workflow-webhooks"
                 ]
               },
               {
@@ -218,7 +218,7 @@
                 "pages": [
                   "fr/webhooks/overview",
                   "fr/webhooks/kyc-webhooks",
-                  "fr/webhooks/kyt-webhooks"
+                  "fr/webhooks/workflow-webhooks"
                 ]
               },
               {
@@ -316,5 +316,17 @@
         ]
       }
     ]
-  }
+  },
+  "redirects": [
+    {
+      "source": "/webhooks/kyt-webhooks",
+      "destination": "/webhooks/workflow-webhooks",
+      "permanent": true
+    },
+    {
+      "source": "/fr/webhooks/kyt-webhooks",
+      "destination": "/fr/webhooks/workflow-webhooks",
+      "permanent": true
+    }
+  ]
 }

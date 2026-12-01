@@ -4,7 +4,7 @@ sidebarTitle: "Conventions de l'API"
 description: "URL de base, format des requêtes, authentification, enveloppe de réponse, codes d'erreur, pagination et limites de débit de l'API REST Youverify."
 ---
 
-L'API REST Youverify vous donne un accès programmatique à l'ensemble de la plateforme FRAML : créez et surveillez des entités, lancez des vérifications KYC, KYB et AML, ingérez des transactions pour le KYT, gérez des dossiers et diffusez des signaux, le tout en JSON via HTTPS. Chaque ressource de cette référence suit les mêmes conventions : une fois que vous avez compris l'enveloppe de réponse et le modèle d'authentification, le reste est cohérent de bout en bout.
+L'API REST Youverify vous donne un accès programmatique à l'ensemble de la plateforme FRAML : créez et surveillez des entités, lancez des vérifications KYC, KYB et AML, ingérez des événements pour l'évaluation par workflow, gérez des dossiers et diffusez des signaux, le tout en JSON via HTTPS. Chaque ressource de cette référence suit les mêmes conventions : une fois que vous avez compris l'enveloppe de réponse et le modèle d'authentification, le reste est cohérent de bout en bout.
 
 ## URL de base
 
@@ -156,7 +156,7 @@ Toutes les entités portent un identifiant stable et globalement unique, préfix
 ent_685c73c8519d82bd21a42fae
 ```
 
-Cet identifiant est permanent pendant toute la durée de vie de l'entité. Référencez-le dans vos appels KYC, KYB, AML, KYT et de gestion des dossiers afin que chaque résultat se rattache à l'enregistrement 360 de l'entité au lieu d'exister comme un rapport orphelin.
+Cet identifiant est permanent pendant toute la durée de vie de l'entité. Référencez-le dans vos appels KYC, KYB, AML, d'évaluation par workflow et de gestion des dossiers afin que chaque résultat se rattache à l'enregistrement 360 de l'entité au lieu d'exister comme un rapport orphelin.
 
 ## Limites de débit
 
@@ -192,7 +192,7 @@ L'API est organisée autour des groupes de ressources suivants :
     Filtrez les entités par rapport aux listes de PEP, aux bases mondiales de sanctions et aux sources de médias négatifs.
   </Card>
 
-  <Card title="KYT" icon="arrow-right-arrow-left">
+  <Card title="Événements de workflow" icon="arrow-right-arrow-left">
     Ingérez des transactions et recevez des évaluations de risque et des signaux de fraude en temps réel pour la surveillance des transactions.
   </Card>
 
