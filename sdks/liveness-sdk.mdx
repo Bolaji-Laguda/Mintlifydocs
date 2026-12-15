@@ -107,9 +107,11 @@ session_id = resp.json()['sessionId']
 
 ## Endpoint 2 — Generate SDK Liveness Token
 
-Use this endpoint for liveness detection flows on all platforms (Web, Android, iOS).
+Use this endpoint to generate a token for liveness verification on all platforms (Web, Android, iOS).
 
 **`POST /v2/api/identity/sdk/liveness/token`**
+
+Authenticate with your API key in the `token` header.
 
 ### Request
 
@@ -120,6 +122,9 @@ curl -X POST "https://api.youverify.co/v2/api/identity/sdk/liveness/token" \
   -H "Content-Type: application/json" \
   -d '{
     "publicMerchantID": "YOUR_PUBLIC_MERCHANT_ID",
+    "sessionId": "SESSION_ID_FROM_SESSION_GENERATE",
+    "action": "detectLiveness",
+    "livenessOperationMode": "Passive",
     "deviceCorrelationId": "UNIQUE_DEVICE_OR_SESSION_ID"
   }'
 ```
@@ -135,11 +140,15 @@ const response = await fetch(
     },
     body: JSON.stringify({
       publicMerchantID: 'YOUR_PUBLIC_MERCHANT_ID',
+      sessionId: 'SESSION_ID_FROM_SESSION_GENERATE',
+      action: 'detectLiveness',
+      livenessOperationMode: 'Passive',
       deviceCorrelationId: 'UNIQUE_DEVICE_OR_SESSION_ID'
     })
   }
 );
-const { authToken: livenessToken } = await response.json();
+const { data } = await response.json();
+const livenessToken = data.authToken;
 ```
 
 ```python Python
@@ -153,37 +162,77 @@ resp = requests.post(
     },
     json={
         'publicMerchantID': 'YOUR_PUBLIC_MERCHANT_ID',
+        'sessionId': 'SESSION_ID_FROM_SESSION_GENERATE',
+        'action': 'detectLiveness',
+        'livenessOperationMode': 'Passive',
         'deviceCorrelationId': 'UNIQUE_DEVICE_OR_SESSION_ID'
     }
 )
-liveness_token = resp.json()['authToken']
+liveness_token = resp.json()['data']['authToken']
 ```
 </CodeGroup>
+
+### Headers
+
+<ParamField header="token" type="string" required>
+  Your API key.
+</ParamField>
 
 ### Request parameters
 
 <ParamField body="publicMerchantID" type="string" required>
-  Your public merchant key from the Cowork dashboard.
+  Public merchant ID.
+</ParamField>
+
+<ParamField body="sessionId" type="string">
+  SDK session ID from the session generate endpoint. When set, the token is attached to that session, and the later liveness post stores Azure's passed result. When omitted, that post stores the passed value sent by the client.
+</ParamField>
+
+<ParamField body="action" type="string">
+  Action to perform. Allowed values: `detectLiveness`, `detectLivenessWithVerify`.
+</ParamField>
+
+<ParamField body="livenessOperationMode" default="Passive" type="string">
+  Liveness mode. Allowed values: `Passive`, `PassiveActive`. Defaults to `Passive`.
+</ParamField>
+
+<ParamField body="sendResultsToClient" default="true" type="boolean">
+  Whether to send results to the client. Defaults to `true`.
 </ParamField>
 
 <ParamField body="deviceCorrelationId" type="string">
-  A unique identifier for this device or user session. Use a UUID generated per session. This helps Youverify detect and prevent token reuse across devices.
+  Device correlation ID. Use a UUID generated per session. This helps Youverify detect and prevent token reuse across devices.
 </ParamField>
 
 <ParamField body="deviceId" type="string">
-  An alternative device identifier from which Youverify can derive `deviceCorrelationId`. Use either `deviceCorrelationId` or `deviceId`, not both.
+  Device ID used to derive `deviceCorrelationId`.
+</ParamField>
+
+<ParamField body="VerifyImage" type="file">
+  Image file for the verify variant (`detectLivenessWithVerify`). Send the request as `multipart/form-data` when including it.
 </ParamField>
 
 ### Response
 
 ```json
 {
-  "authToken": "generated_auth_token_here"
+  "success": true,
+  "statusCode": 200,
+  "message": "Liveness token fetched successfully!",
+  "data": {
+    "authToken": "eyJhbGciOi...",
+    "sessionId": "b15a8d20-c602-..."
+  },
+  "links": []
 }
 ```
 
-<ResponseField name="authToken" type="string">
+<ResponseField name="data.authToken" type="string">
   The liveness token to pass as `sessionToken` in the SDK constructor.
+</ResponseField>
+
+<ResponseField name="data.sessionId" type="string">
+  The session the token is attached to.
 </ResponseField>
 
 ---
