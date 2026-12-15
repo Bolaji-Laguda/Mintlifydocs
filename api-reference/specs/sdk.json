@@ -274,7 +274,7 @@
           "SDK Utilities"
         ],
         "summary": "Generate SDK Liveness Token",
-        "description": "Allows users to create a liveness token for SDK operations.",
+        "description": "Generates a token for liveness verification. Use `action` to choose plain liveness detection or liveness detection with face verification against an image.",
         "operationId": "generateSdkLivenessToken",
         "parameters": [
           {
@@ -298,6 +298,32 @@
                     "type": "string",
                     "description": "Public merchant ID"
                   },
+                  "sessionId": {
+                    "type": "string",
+                    "description": "SDK session ID from the session generate endpoint. When set, the token is attached to that session, and the later liveness post stores Azure's passed result. When omitted, that post stores the passed value sent by the client."
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "detectLiveness",
+                      "detectLivenessWithVerify"
+                    ],
+                    "description": "Action to perform."
+                  },
+                  "livenessOperationMode": {
+                    "type": "string",
+                    "enum": [
+                      "Passive",
+                      "PassiveActive"
+                    ],
+                    "default": "Passive",
+                    "description": "Liveness mode."
+                  },
+                  "sendResultsToClient": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Whether to send results to the client."
+                  },
                   "deviceCorrelationId": {
                     "type": "string",
                     "description": "Device correlation ID"
@@ -312,7 +338,63 @@
                 ]
               },
               "example": {
-                "publicMerchantID": "92hfbw9ub299929b"
+                "publicMerchantID": "92hfbw9ub299929b",
+                "action": "detectLiveness",
+                "livenessOperationMode": "Passive",
+                "sendResultsToClient": true
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "publicMerchantID": {
+                    "type": "string",
+                    "description": "Public merchant ID"
+                  },
+                  "sessionId": {
+                    "type": "string",
+                    "description": "SDK session ID from the session generate endpoint. When set, the token is attached to that session, and the later liveness post stores Azure's passed result. When omitted, that post stores the passed value sent by the client."
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "detectLiveness",
+                      "detectLivenessWithVerify"
+                    ],
+                    "description": "Action to perform."
+                  },
+                  "livenessOperationMode": {
+                    "type": "string",
+                    "enum": [
+                      "Passive",
+                      "PassiveActive"
+                    ],
+                    "default": "Passive",
+                    "description": "Liveness mode."
+                  },
+                  "sendResultsToClient": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Whether to send results to the client."
+                  },
+                  "deviceCorrelationId": {
+                    "type": "string",
+                    "description": "Device correlation ID"
+                  },
+                  "deviceId": {
+                    "type": "string",
+                    "description": "Device ID used to derive deviceCorrelationId"
+                  },
+                  "VerifyImage": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Image file for the verify variant (`detectLivenessWithVerify`)."
+                  }
+                },
+                "required": [
+                  "publicMerchantID"
+                ]
               }
             }
           }
@@ -331,6 +413,39 @@
                     "sessionId": "b15a8d20-c602-..."
                   },
                   "links": []
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "authToken": {
+                          "type": "string",
+                          "description": "Liveness token to pass to the SDK."
+                        },
+                        "sessionId": {
+                          "type": "string",
+                          "description": "The session the token is attached to."
+                        }
+                      }
+                    },
+                    "links": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
                 }
               }
             }
