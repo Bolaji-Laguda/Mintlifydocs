@@ -109,9 +109,11 @@ session_id = resp.json()['sessionId']
 
 ## Endpoint 2 — Générer un SDK Liveness Token
 
-Utilisez cet endpoint pour les parcours de détection de vivacité sur toutes les plateformes (Web, Android, iOS).
+Utilisez cet endpoint pour générer un jeton de vérification de vivacité sur toutes les plateformes (Web, Android, iOS).
 
 **`POST /v2/api/identity/sdk/liveness/token`**
+
+Authentifiez-vous avec votre clé d'API dans l'en-tête `token`.
 
 ### Requête
 
@@ -123,6 +125,9 @@ curl -X POST "https://api.youverify.co/v2/api/identity/sdk/liveness/token" \
   -H "Content-Type: application/json" \
   -d '{
     "publicMerchantID": "YOUR_PUBLIC_MERCHANT_ID",
+    "sessionId": "SESSION_ID_FROM_SESSION_GENERATE",
+    "action": "detectLiveness",
+    "livenessOperationMode": "Passive",
     "deviceCorrelationId": "UNIQUE_DEVICE_OR_SESSION_ID"
   }'
 ```
@@ -138,11 +143,15 @@ const response = await fetch(
     },
     body: JSON.stringify({
       publicMerchantID: 'YOUR_PUBLIC_MERCHANT_ID',
+      sessionId: 'SESSION_ID_FROM_SESSION_GENERATE',
+      action: 'detectLiveness',
+      livenessOperationMode: 'Passive',
       deviceCorrelationId: 'UNIQUE_DEVICE_OR_SESSION_ID'
     })
   }
 );
-const { authToken: livenessToken } = await response.json();
+const { data } = await response.json();
+const livenessToken = data.authToken;
 ```
 
 ```python Python
@@ -156,38 +165,78 @@ resp = requests.post(
     },
     json={
         'publicMerchantID': 'YOUR_PUBLIC_MERCHANT_ID',
+        'sessionId': 'SESSION_ID_FROM_SESSION_GENERATE',
+        'action': 'detectLiveness',
+        'livenessOperationMode': 'Passive',
         'deviceCorrelationId': 'UNIQUE_DEVICE_OR_SESSION_ID'
     }
 )
-liveness_token = resp.json()['authToken']
+liveness_token = resp.json()['data']['authToken']
 ```
 
 </CodeGroup>
 
+### En-têtes
+
+<ParamField header="token" type="string" required>
+  Votre clé d'API.
+</ParamField>
+
 ### Paramètres de la requête
 
 <ParamField body="publicMerchantID" type="string" required>
-  Votre clé marchand publique, disponible dans le tableau de bord Cowork.
+  Identifiant marchand public.
+</ParamField>
+
+<ParamField body="sessionId" type="string">
+  Identifiant de session SDK issu de l'endpoint de génération de session. Lorsqu'il est fourni, le jeton est rattaché à cette session et l'envoi de vivacité ultérieur enregistre le résultat « réussi » d'Azure. En son absence, cet envoi enregistre la valeur « réussi » transmise par le client.
+</ParamField>
+
+<ParamField body="action" type="string">
+  Action à effectuer. Valeurs autorisées : `detectLiveness`, `detectLivenessWithVerify`.
+</ParamField>
+
+<ParamField body="livenessOperationMode" default="Passive" type="string">
+  Mode de vivacité. Valeurs autorisées : `Passive`, `PassiveActive`. Par défaut, `Passive`.
+</ParamField>
+
+<ParamField body="sendResultsToClient" default="true" type="boolean">
+  Indique s'il faut envoyer les résultats au client. Par défaut, `true`.
 </ParamField>
 
 <ParamField body="deviceCorrelationId" type="string">
-  Un identifiant unique pour cet appareil ou cette session utilisateur. Utilisez un UUID généré par session. Il aide Youverify à détecter et à empêcher la réutilisation de jetons entre appareils.
+  Identifiant de corrélation de l'appareil. Utilisez un UUID généré par session. Il aide Youverify à détecter et à empêcher la réutilisation de jetons entre appareils.
 </ParamField>
 
 <ParamField body="deviceId" type="string">
-  Un identifiant d'appareil alternatif à partir duquel Youverify peut déduire `deviceCorrelationId`. Utilisez soit `deviceCorrelationId`, soit `deviceId`, mais pas les deux.
+  Identifiant d'appareil à partir duquel `deviceCorrelationId` est déduit.
+</ParamField>
+
+<ParamField body="VerifyImage" type="file">
+  Fichier image pour la variante de vérification (`detectLivenessWithVerify`). Envoyez la requête en `multipart/form-data` pour l'inclure.
 </ParamField>
 
 ### Réponse
 
 ```json
 {
-  "authToken": "generated_auth_token_here"
+  "success": true,
+  "statusCode": 200,
+  "message": "Liveness token fetched successfully!",
+  "data": {
+    "authToken": "eyJhbGciOi...",
+    "sessionId": "b15a8d20-c602-..."
+  },
+  "links": []
 }
 ```
 
-<ResponseField name="authToken" type="string">
+<ResponseField name="data.authToken" type="string">
   Le jeton de vivacité à transmettre en tant que `sessionToken` dans le constructeur du SDK.
+</ResponseField>
+
+<ResponseField name="data.sessionId" type="string">
+  La session à laquelle le jeton est rattaché.
 </ResponseField>
 
 ---
